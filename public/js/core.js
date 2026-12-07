@@ -155,6 +155,7 @@ const PERIODS = SECTIONS.reduce((list, s) => {
 let todos = [];
 let events = [];
 let photos = []; // the Fotos list
+let suppliers = []; // Verskaffers: [{ id, name, items: [{ id, name, qty, received, collected }], seq }]
 let settings = {};
 let budget = null; // { total, items }: only sent by the server to signed-in editors, null otherwise
 
@@ -198,6 +199,7 @@ function setEditor(on) {
   renderSettings();
   renderBudget();
   renderPhotos();
+  renderSuppliers();
 }
 
 function renderAuth() {
@@ -274,6 +276,7 @@ function applyRemote(data) {
   todos = data.todos;
   events = data.events;
   photos = data.photos || [];
+  suppliers = data.suppliers || [];
   settings = data.settings || {};
   GROUPS = data.groups;
   applyGroups();
@@ -284,7 +287,7 @@ function applyRemote(data) {
 
 // hold back a remote update while someone is typing or has a form open, so nothing they type is lost
 let renderPending = false;
-const busy = () => editing || editingEv || editingPhoto || drag || photoDrag || evDrag || document.body.classList.contains("bdragging") || (document.activeElement?.matches("input:not([type=checkbox]):not(#search)") && document.activeElement.closest("#sections, #timeline, #groupAdmin, #photoList"));
+const busy = () => editing || editingEv || editingPhoto || drag || photoDrag || evDrag || document.body.classList.contains("bdragging") || (document.activeElement?.matches("input:not([type=checkbox]):not(#search)") && document.activeElement.closest("#sections, #timeline, #groupAdmin, #photoList, #supplierList"));
 function scheduleRender() {
   if (busy()) return (renderPending = true);
   renderPending = false;
@@ -295,6 +298,7 @@ function scheduleRender() {
   renderGroupAdmin();
   renderBudget();
   renderPhotos();
+  renderSuppliers();
   if (query) runSearch();
 }
 const flushPending = () => renderPending && setTimeout(scheduleRender, 0);

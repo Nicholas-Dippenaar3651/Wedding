@@ -4,7 +4,8 @@
 //
 // Anyone who opens the page can read it; changes need the edit password (sign in on the page).
 // The budget (Begroting) is the exception: it is only ever sent to signed-in editors.
-// One change is open to everyone: ticking a photo (Fotos) off as taken.
+// Two changes are open to everyone: ticking a photo (Fotos) off as taken, and ticking a
+// supplier's item (Verskaffers) as received or collected.
 // The data is read from MongoDB once at startup, so stop the server before changing the
 // document directly in Atlas or Compass, and start it again afterwards.
 // If MongoDB can't be reached at startup, the server opens data.json read-only.
@@ -108,24 +109,57 @@ const clean = {
     if (!p || !KEY.test(p.id) || !str(p.title).trim()) return null;
     return { id: p.id, when: str(p.when, 60), title: str(p.title, 200), people: str(p.people, 300), note: str(p.note, 500), done: !!p.done, seq: num(p.seq) };
   },
+  // a supplier (Verskaffers) with the items they bring: how many, received from them, collected by them again
+  suppliers(v) {
+    if (!v || !KEY.test(v.id) || !str(v.name).trim()) return null;
+    const items = (Array.isArray(v.items) ? v.items : [])
+      .filter((i) => i && KEY.test(i.id) && str(i.name).trim())
+      .slice(0, MAX_SUPPLIER_ITEMS)
+      .map((i) => ({ id: i.id, name: str(i.name, 200), qty: Math.max(0, Math.min(1e6, Math.round(Number(i.qty) || 0))), received: !!i.received, collected: !!i.collected }));
+    return { id: v.id, name: str(v.name, 200), items, seq: num(v.seq) };
+  },
   settings(s) {
     const date = s && /^\d{4}-\d{2}-\d{2}$/.test(s.date) ? s.date : null;
     return { date };
   },
-  // a budget card. kind "due": a reminder, amount = still outstanding, due = pay-by date.
-  // kind "paid": payment history, amount = what was actually paid.
-  // ref ties the parts of one expense together (a deposit and the balance still due).
+  // one budget card per item (e.g. the photographer), all filled in by hand: budget (Begroting),
+  // cost (Koste: what the item costs, whatever the budget), paid (Reeds betaal), amount (Uitstaande
+  // bedrag) and due (Betaal teen). Outstanding > 0: a reminder; otherwise in the history,
+  // where Reeds betaal is always 0 too.
   budgetItem(b) {
     if (!b || !KEY.test(b.id) || !str(b.title).trim()) return null;
-    const kind = b.kind === "paid" ? "paid" : "due";
-    // ref "undefined": written by the first version of the import (KEY.test(undefined) passes), means "no ref"
-    const ref = typeof b.ref === "string" && b.ref !== "undefined" && KEY.test(b.ref) ? b.ref : b.id;
-    return { id: b.id, kind, title: str(b.title, 200), budget: money(b.budget), amount: money(b.amount), due: kind === "due" && /^\d{4}-\d{2}-\d{2}$/.test(b.due) ? b.due : null, ref, seq: num(b.seq) };
+    return { id: b.id, title: str(b.title, 200), budget: money(b.budget), cost: money(b.cost), paid: money(b.amount) > 0 ? money(b.paid) : 0, amount: money(b.amount), due: /^\d{4}-\d{2}-\d{2}$/.test(b.due) ? b.due : null, seq: num(b.seq) };
   },
   budget(d) {
-    return { total: money(d?.total), items: cleanList("budgetItem", d?.items) };
+    // items saved before there was a Koste field get what was paid plus what was still outstanding,
+    // only here when loading: a change sent later never sets Koste from Reeds betaal/Uitstaande
+    const items = mergeBudgetCards(d?.items);
+    const withCost = Array.isArray(items) ? items.map((b) => (b && b.cost === undefined ? { ...b, cost: money(b.paid) + money(b.amount) } : b)) : items;
+    return { total: money(d?.total), items: cleanList("budgetItem", withCost) };
   },
 };
+// the old shape had separate cards per expense (kind "due" or "paid", tied together by ref).
+// They are merged into one item per expense: paid cards add up to paid, reminders to outstanding.
+const isOldBudget = (list) => Array.isArray(list) && list.some((b) => b && (b.kind === "due" || b.kind === "paid"));
+function mergeBudgetCards(list) {
+  if (!isOldBudget(list)) return list;
+  const groups = new Map();
+  for (const b of list) {
+    if (!b || !KEY.test(b.id)) continue;
+    // ref "undefined": written by the first version of the import, means "no ref"
+    const ref = typeof b.ref === "string" && b.ref !== "undefined" && KEY.test(b.ref) ? b.ref : b.id;
+    if (!groups.has(ref)) groups.set(ref, []);
+    groups.get(ref).push(b);
+  }
+  return [...groups.values()].map((cards) => {
+    const dues = cards.filter((b) => b.kind !== "paid");
+    const first = dues[0] || cards[0];
+    const sum = (l, f = "amount") => money(l.reduce((s, b) => s + money(b[f]), 0));
+    const dates = dues.map((b) => b.due).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+    return { id: first.id, title: first.title, budget: sum(cards, "budget"), paid: sum(cards.filter((b) => b.kind === "paid")), amount: sum(dues), due: dates[0] || null, seq: Math.min(...cards.map((b) => num(b.seq))) };
+  });
+}
+const MAX_SUPPLIER_ITEMS = 200;
 const cleanList = (kind, list) => (Array.isArray(list) ? list.map(clean[kind]).filter(Boolean).slice(0, 2000) : []);
 // rand amounts: never negative, at most two decimals
 function money(v) {
@@ -134,7 +168,7 @@ function money(v) {
 }
 
 // budget: only ever sent to signed-in editors (see snapshot())
-let state = { rev: 0, groups: [], todos: [], events: [], photos: [], settings: { date: null }, budget: { total: 0, items: [] } };
+let state = { rev: 0, groups: [], todos: [], events: [], photos: [], suppliers: [], settings: { date: null }, budget: { total: 0, items: [] } };
 let collection = null; // null: MongoDB was unreachable at startup, the server is read-only
 
 function readLocal() {
@@ -156,6 +190,7 @@ function load(doc) {
     todos: cleanList("todos", doc.todos),
     events: cleanList("events", doc.events),
     photos: cleanList("photos", doc.photos),
+    suppliers: cleanList("suppliers", doc.suppliers),
     settings: clean.settings(doc.settings),
     budget: clean.budget(doc.budget),
   };
@@ -175,39 +210,14 @@ async function importBudget() {
   console.log(`Begroting ingevoer: ${state.budget.items.length} items uit ${path.basename(BUDGET_IMPORT)}`);
 }
 
-// ONE-OFF (can be deleted after one start): the import put each deposit pair's whole budget on one card
-// and R0 on the other(s). Spread it over the cards of the expense in proportion to their amounts, like
-// paying part of a reminder now does. Only pairs still like that are touched (one card with a budget, the
-// rest R0); a pair whose budgets were changed by hand is left alone and named in the log.
-const IMPORTED_PAIRS = ["b07", "b08", "b09", "b21", "b22", "b25"];
-async function splitImportedDeposits() {
-  const done = [];
-  const skipped = [];
-  for (const ref of IMPORTED_PAIRS) {
-    const cards = state.budget.items.filter((b) => b.ref === ref);
-    const holders = cards.filter((b) => b.budget > 0);
-    const total = cards.reduce((s, b) => s + b.amount, 0);
-    if (cards.length < 2 || !total) continue;
-    if (holders.length !== 1) {
-      skipped.push(cards[0].title);
-      continue;
-    }
-    const budget = holders[0].budget;
-    let given = 0;
-    cards.forEach((b, i) => {
-      // the last card takes what's left, so rounding never changes the total
-      b.budget = i === cards.length - 1 ? money(budget - given) : Math.round((budget * b.amount) / total); // whole rands
-      given += b.budget;
-    });
-    done.push(cards[0].title);
-  }
-  if (done.length) {
-    state.rev++;
-    saveLocal();
-    await saveRemote();
-    console.log(`Begroting verdeel vir: ${done.join(", ")}`);
-  }
-  if (skipped.length) console.log(`Begroting nie verdeel nie (reeds met die hand verander): ${skipped.join(", ")}`);
+// the budget in the database still in the old shape (separate cards per expense): the merged
+// version (see mergeBudgetCards) is saved once, so it is only converted once
+async function saveMergedBudget(doc) {
+  if (!isOldBudget(doc?.budget?.items)) return;
+  state.rev++;
+  saveLocal();
+  await saveRemote();
+  console.log(`Begroting: ${doc.budget.items.length} kaarte saamgevoeg tot ${state.budget.items.length} items (een per uitgawe).`);
 }
 
 async function connect() {
@@ -220,7 +230,7 @@ async function connect() {
     if (!load(doc) && load(readLocal())) await saveRemote();
     console.log(`MongoDB: ${MONGO_DB}.data`);
     await importBudget();
-    await splitImportedDeposits();
+    await saveMergedBudget(doc || readLocal());
   } catch (e) {
     collection = null;
     await client.close().catch(() => {});
@@ -260,6 +270,7 @@ const LISTS = {
   events: { get: () => state.events, set: (l) => (state.events = l), clean: clean.events },
   budget: { get: () => state.budget.items, set: (l) => (state.budget.items = l), clean: clean.budgetItem },
   photos: { get: () => state.photos, set: (l) => (state.photos = l), clean: clean.photos },
+  suppliers: { get: () => state.suppliers, set: (l) => (state.suppliers = l), clean: clean.suppliers },
 };
 function upsertInto(list, item) {
   const i = list.get().findIndex((x) => x.id === item.id);
@@ -267,8 +278,9 @@ function upsertInto(list, item) {
 }
 
 const MAX_PHOTOS = 500;
-// the only change that doesn't need signing in: ticking a photo off as taken (or not)
-const isOpenOp = (op) => op?.op === "done" && op.kind === "photos";
+const MAX_SUPPLIERS = 200;
+// the changes that don't need signing in: ticking a photo off as taken, and a supplier's item as received or collected
+const isOpenOp = (op) => (op?.op === "done" && op.kind === "photos") || (op?.op === "tick" && op.kind === "suppliers");
 
 function apply(op) {
   const kind = op.kind;
@@ -278,6 +290,9 @@ function apply(op) {
       const item = list?.clean(op.item);
       if (!item) return false;
       if (kind === "photos" && state.photos.length >= MAX_PHOTOS && !state.photos.some((x) => x.id === item.id)) return false;
+      if (kind === "suppliers" && state.suppliers.length >= MAX_SUPPLIERS && !state.suppliers.some((x) => x.id === item.id)) return false;
+      // a page that was opened before there was a Koste field doesn't send it: keep the Koste already saved
+      if (kind === "budget" && op.item.cost === undefined) item.cost = state.budget.items.find((x) => x.id === item.id)?.cost ?? 0;
       upsertInto(list, item);
       return true;
     }
@@ -290,6 +305,14 @@ function apply(op) {
       const p = kind === "photos" && state.photos.find((x) => x.id === op.id);
       if (!p) return false;
       p.done = !!op.done;
+      return true;
+    }
+    case "tick": {
+      // a supplier's item received or collected (or not): open to everyone (see isOpenOp)
+      const v = kind === "suppliers" && state.suppliers.find((x) => x.id === op.id);
+      const i = v && v.items.find((x) => x.id === op.item);
+      if (!i || (op.field !== "received" && op.field !== "collected")) return false;
+      i[op.field] = !!op.value;
       return true;
     }
     case "reorder": {
@@ -326,7 +349,7 @@ function apply(op) {
     }
     case "bulk": {
       if (kind === "budget") {
-        // paying part of a reminder: the reminder shrinks and a payment card is added, in one change
+        // several budget items changed and/or deleted in one change
         const items = cleanList("budgetItem", op.items);
         const gone = new Set(Array.isArray(op.deleted) ? op.deleted.slice(0, 2000) : []);
         if (!items.length && !gone.size) return false;

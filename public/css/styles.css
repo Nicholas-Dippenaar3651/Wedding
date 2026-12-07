@@ -653,8 +653,9 @@ input[type="date"] {
 }
 
 /* ================= pinned bar ================= */
-/* search and group tabs don't apply to the photo list */
-body[data-page="fotos"] .pinned {
+/* search and group tabs don't apply to the photo list or the suppliers */
+body[data-page="fotos"] .pinned,
+body[data-page="verskaffers"] .pinned {
   display: none;
 }
 .pinned {
@@ -2042,7 +2043,9 @@ body[data-page="begroting"] .pinned {
   color: var(--accent-strong);
 }
 .stat.k-paid span::before,
-.stat.k-due span::before {
+.stat.k-due span::before,
+.bfig.k-paid span::before,
+.bfig.k-due span::before {
   content: "";
   display: inline-block;
   width: 8px;
@@ -2051,7 +2054,8 @@ body[data-page="begroting"] .pinned {
   margin-right: 6px;
   background: var(--accent-strong);
 }
-.stat.k-due span::before {
+.stat.k-due span::before,
+.bfig.k-due span::before {
   background: color-mix(in srgb, var(--secondary) 80%, var(--secondary-ink));
 }
 /* paid + still due, against the total budget */
@@ -2103,23 +2107,6 @@ body[data-page="begroting"] .pinned {
   color: var(--muted);
   font-size: 0.85rem;
 }
-.drop-hint {
-  display: none;
-}
-/* while a reminder is being dragged, the history shows where to drop it */
-body.bdragging #paidZone {
-  outline-color: color-mix(in srgb, var(--accent-strong) 50%, transparent);
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-}
-body.bdragging #paidZone .drop-hint {
-  display: block;
-  color: var(--accent-strong);
-  font-weight: 600;
-}
-#paidZone.over {
-  outline-color: var(--accent-strong);
-  background: color-mix(in srgb, var(--accent) 24%, transparent);
-}
 .bcards {
   display: grid;
   /* two cards per row on a computer (the column is 860px wide), one on a phone */
@@ -2147,7 +2134,6 @@ body.bdragging #paidZone .drop-hint {
 }
 .bcard.due {
   border-top-color: color-mix(in srgb, var(--secondary) 75%, var(--secondary-ink));
-  cursor: grab;
 }
 .bcard.paid {
   border-top-color: var(--accent-strong);
@@ -2155,10 +2141,6 @@ body.bdragging #paidZone .drop-hint {
 .bcard.due:hover {
   box-shadow: var(--shadow-lift);
   transform: translateY(-2px);
-}
-.bcard.dragging {
-  opacity: 0.4;
-  cursor: grabbing;
 }
 .bcard-top {
   display: flex;
@@ -2188,6 +2170,35 @@ body.bdragging #paidZone .drop-hint {
   .bcard .actions {
     opacity: 1;
   }
+}
+/* begroting | koste | reeds betaal | uitstaande bedrag (two by two on a narrow card) */
+.bfigs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+.bfig {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.bfig span {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.bfig b {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.1;
+  font-variant-numeric: lining-nums tabular-nums;
+  overflow-wrap: anywhere;
+}
+.bcard-diff {
+  display: flex;
+}
+.bcard-diff .bdiff {
+  margin-left: 0;
 }
 .bcard-amount {
   display: flex;
@@ -2234,25 +2245,34 @@ body.bdragging #paidZone .drop-hint {
   color: var(--muted);
   font-size: 0.82rem;
 }
+.bdue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.bdays {
+  font-weight: 700;
+  font-size: 1rem;
+  color: var(--text);
+}
 .bdue b {
   color: var(--text);
   font-weight: 600;
 }
-.bdue.soon,
+.bdue.soon .bdays,
 .bdue.soon b {
   color: color-mix(in srgb, #d4a017 70%, var(--text));
 }
-.bdue.late,
+.bdue.late .bdays,
 .bdue.late b {
   color: var(--now);
   font-weight: 600;
 }
 .bdue.none {
   font-style: italic;
-}
-.bpart {
-  color: var(--sage);
-  font-weight: 500;
 }
 .bpay {
   justify-self: start;
@@ -2323,6 +2343,134 @@ body.readonly .bpay {
   font-size: 0.88rem;
   color: var(--accent-strong);
   font-weight: 500;
+}
+
+/* ================= verskaffers ================= */
+.supplier-list {
+  display: grid;
+  gap: 18px;
+}
+.supplier {
+  background: var(--surface);
+  border-radius: 16px;
+  padding: 16px 18px;
+  box-shadow: var(--shadow);
+  border-top: 3px solid var(--accent);
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.supplier.done {
+  border-top-color: var(--sage);
+}
+.supplier-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.supplier-top h3 {
+  flex: 1;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.supplier .actions {
+  display: flex;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.supplier-top .actions {
+  margin: -4px -8px 0 0;
+}
+.supplier-top:hover .actions,
+.supplier-top:focus-within .actions,
+.sitems tr:hover .actions,
+.sitems tr:focus-within .actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .supplier .actions {
+    opacity: 1;
+  }
+}
+.supplier-sum,
+.supplier-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.sitems {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.95rem;
+}
+.sitems th {
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 4px 6px;
+  border-bottom: 1px solid var(--line);
+}
+.sitems td {
+  padding: 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+  vertical-align: middle;
+}
+.sitems tr:last-child td {
+  border-bottom: 0;
+}
+.sitems .c-name {
+  overflow-wrap: anywhere;
+}
+.sitems .c-qty {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.sitems .c-tick {
+  width: 1%;
+  text-align: center;
+  white-space: nowrap;
+}
+.sitems td.c-tick .tick {
+  margin: 0 auto;
+}
+.sitems .c-act {
+  width: 1%;
+  white-space: nowrap;
+}
+.sitems tr.done .c-name {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.sitem-add {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+}
+.sitem-add input:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.sitem-add input[type="number"] {
+  width: 72px;
+  flex: none;
+}
+@media (max-width: 520px) {
+  .supplier {
+    padding: 14px 12px;
+  }
+  .sitems th,
+  .sitems td {
+    padding: 6px 3px;
+  }
 }
 
 /* ================= fotos ================= */

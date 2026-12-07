@@ -53,7 +53,7 @@ document.addEventListener("keydown", (e) => {
 let currentPage = "todo";
 const pageBtns = document.querySelectorAll("nav.pages button");
 function showPage(name) {
-  if (!["todo", "tydlyn", "fotos", "begroting"].includes(name)) name = "todo";
+  if (!["todo", "tydlyn", "fotos", "verskaffers", "begroting"].includes(name)) name = "todo";
   // the budget is for signed-in editors only; the #begroting link is kept so signing in opens it (setEditor)
   const keepHash = name === "begroting" && !server.editor;
   if (keepHash) name = "todo";

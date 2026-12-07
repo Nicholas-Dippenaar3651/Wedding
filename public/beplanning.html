@@ -57,6 +57,7 @@
         <li><a href="#tydlyn">Tydlyn<small>Die program vir die troudag</small></a></li>
         <li><a href="#todo">Voorbereiding<small>Take en lyste</small></a></li>
         <li><a href="#fotos">Fotos<small>Watter foto's wanneer geneem word</small></a></li>
+        <li><a href="#verskaffers">Verskaffers<small>Wat ontvang en weer afgehaal is</small></a></li>
         <li><a href="#begroting">Begroting<small>Net vir redigeerders</small></a></li>
         <li><a href="/bank">Bank besonderhede<small>Vir wie 'n geskenk wil gee</small></a></li>
       </ul>
@@ -102,6 +103,10 @@
         <button role="tab" data-page="fotos" id="navFotos">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" /><circle cx="12" cy="13" r="3" /></svg>
           <span>Fotos</span>
+        </button>
+        <button role="tab" data-page="verskaffers" id="navVerskaffers">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2" /><path d="M15 18H9" /><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14" /><circle cx="17" cy="18" r="2" /><circle cx="7" cy="18" r="2" /></svg>
+          <span>Verskaffers</span>
         </button>
         <!-- signed-in editors only; the server doesn't send the budget to anyone else -->
         <button role="tab" data-page="begroting" id="navBegroting" class="edit-only">
@@ -187,6 +192,18 @@
         <div class="photo-list" id="photoList"></div>
       </section>
 
+      <!-- ===================== VERSKAFFERS (everyone sees it and ticks items; signed-in editors change it) ===================== -->
+      <section class="page" id="page-verskaffers" hidden>
+        <div class="overview stats" id="supplierOverview"></div>
+        <div class="tl-options edit-only">
+          <button class="btn primary" id="addSupplierBtn">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
+            Nuwe verskaffer
+          </button>
+        </div>
+        <div class="supplier-list" id="supplierList"></div>
+      </section>
+
       <!-- ===================== BEGROTING (signed in only) ===================== -->
       <section class="page" id="page-begroting" hidden>
         <div class="overview stats" id="budgetOverview"></div>
@@ -196,22 +213,18 @@
             <h2 class="period" id="dueTitle">Herinneringe</h2>
             <button class="btn primary small" id="addDueBtn">
               <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
-              Nuwe herinnering
+              Nuwe item
             </button>
           </div>
-          <p class="bzone-hint">Wat nog betaal moet word. Sleep 'n kaart na Betalingsgeskiedenis, of kies Betaal, sodra dit betaal is.</p>
+          <p class="bzone-hint">Items met 'n uitstaande bedrag, alfabeties, met hoeveel dae oor is om dit te betaal. Kies Betaal sodra dit betaal is: die kaart skuif dan na Betalingsgeskiedenis.</p>
           <div class="bcards" id="dueCards"></div>
         </section>
 
-        <section class="bzone drop" id="paidZone" aria-labelledby="paidTitle">
+        <section class="bzone" id="paidZone" aria-labelledby="paidTitle">
           <div class="bzone-head">
             <h2 class="period" id="paidTitle">Betalingsgeskiedenis</h2>
-            <button class="btn small" id="addPaidBtn">
-              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>
-              Nuwe betaling
-            </button>
           </div>
-          <p class="bzone-hint drop-hint">Los die kaart hier om dit as betaal te merk.</p>
+          <p class="bzone-hint">Items sonder 'n uitstaande bedrag, alfabeties. Die Koste van al die items saam is die koste van die troue.</p>
           <div class="bcards" id="paidCards"></div>
         </section>
       </section>
@@ -226,6 +239,7 @@
     <script src="js/tydlyn.js"></script>
     <script src="js/begroting.js"></script>
     <script src="js/fotos.js"></script>
+    <script src="js/verskaffers.js"></script>
     <script src="js/main.js"></script>
     <script src="js/menu.js"></script>
   </body>

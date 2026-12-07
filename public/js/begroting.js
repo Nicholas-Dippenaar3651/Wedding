@@ -1,30 +1,25 @@
 /* =================================================
-   BEGROTING (budget): reminders still to pay, and the payment history.
+   BEGROTING (budget): one card per item (e.g. the photographer) with five fields:
+   Begroting, Koste, Reeds betaal, Uitstaande bedrag and Betaal teen, all filled in by hand.
+   Outstanding > 0: the card is under Herinneringe (with the days left to pay it); otherwise
+   under Betalingsgeskiedenis. Never in both. The wedding's cost is the Koste of all the items.
+   Betaal: clears Reeds betaal and Uitstaande bedrag (Koste stays), so the card moves to the history.
    Signed-in editors only: the server never sends `budget` to anyone else.
-   Every card has its own budget and is compared on its own (budget vs. outstanding or paid).
-   A card's ref ties the parts of one expense together (a deposit in the history and the
-   balance still due); paying part of a reminder splits its budget between the two.
    ================================================= */
 const dueCards = document.getElementById("dueCards");
 const paidCards = document.getElementById("paidCards");
-const paidZone = document.getElementById("paidZone");
 
 const randFmt = new Intl.NumberFormat("af-ZA", { style: "currency", currency: "ZAR", minimumFractionDigits: 0, maximumFractionDigits: 2 });
 const R = (n) => randFmt.format(n || 0);
 const cents = (n) => Math.round(n * 100) / 100;
+const isOpen = (b) => b.amount > 0; // still something to pay: a reminder
+const byTitle = (a, b) => a.title.localeCompare(b.title, "af", { sensitivity: "base", numeric: true });
 
 // whole days from today to an ISO date (negative: in the past)
 function daysUntil(iso) {
   const [y, m, d] = iso.split("-").map(Number);
   const now = new Date();
   return Math.round((new Date(y, m - 1, d) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 864e5);
-}
-
-// how many cards each expense (ref) has: more than one means it is being paid in parts
-function partCounts() {
-  const by = {};
-  budget.items.forEach((b) => (by[b.ref] = (by[b.ref] || 0) + 1));
-  return by;
 }
 
 function renderBudget() {
@@ -35,38 +30,35 @@ function renderBudget() {
     overview.replaceChildren();
     return;
   }
-  const parts = partCounts();
   // no search here (the search bar is hidden on this tab), so a search left over from another tab is ignored
-  const shown = budget.items;
-  // reminders: soonest due date first, the ones without a date last
-  const due = shown.filter((b) => b.kind === "due").sort((a, b) => (a.due || "9999").localeCompare(b.due || "9999") || a.seq - b.seq);
-  // history: newest first
-  const paid = shown.filter((b) => b.kind === "paid").sort((a, b) => b.seq - a.seq);
+  const items = budget.items;
+  // both lists alphabetical
+  const due = items.filter(isOpen).sort(byTitle);
+  const paid = items.filter((b) => !isOpen(b)).sort(byTitle);
   const empty = (text) => el("div", { className: "empty", textContent: text });
-  dueCards.replaceChildren(...(due.length ? due.map((b) => budgetCard(b, parts[b.ref] > 1)) : [empty("Alles is betaal 🎉")]));
-  paidCards.replaceChildren(...(paid.length ? paid.map((b) => budgetCard(b, parts[b.ref] > 1)) : [empty("Nog niks betaal nie.")]));
+  dueCards.replaceChildren(...(due.length ? due.map(budgetCard) : [empty("Alles is betaal 🎉")]));
+  paidCards.replaceChildren(...(paid.length ? paid.map(budgetCard) : [empty("Nog niks ten volle betaal nie.")]));
   renderBudgetOverview(overview);
 }
 
 function renderBudgetOverview(box) {
-  const sum = (kind, field = "amount") => cents(budget.items.filter((b) => !kind || b.kind === kind).reduce((s, b) => s + b[field], 0));
-  const paid = sum("paid");
-  const due = sum("due");
-  const planned = sum(null, "budget");
+  const sum = (field) => cents(budget.items.reduce((s, b) => s + (b[field] || 0), 0));
+  const cost = sum("cost"); // the wedding's cost: Koste of all the items
+  const due = sum("amount");
+  const planned = sum("budget");
   const total = budget.total;
-  const left = cents(total - paid - due);
+  const left = cents(total - cost);
   const stat = (value, label, cls = "") => el("div", { className: "stat " + cls }, el("b", { textContent: value }), el("span", { textContent: label }));
-  // the bar: paid and still due, as parts of the total budget (or of the cost, if that is more)
-  const base = Math.max(total, paid + due) || 1;
-  const bar = el("div", { className: "bbar", role: "img", "aria-label": `${Math.round((paid / base) * 100)}% betaal, ${Math.round((due / base) * 100)}% nog uitstaande` }, el("span", { className: "paid" }), el("span", { className: "due" }));
-  bar.children[0].style.width = (paid / base) * 100 + "%";
-  bar.children[1].style.width = (due / base) * 100 + "%";
+  // the bar: the wedding's cost as part of the total budget (or of itself, if it is more)
+  const base = Math.max(total, cost) || 1;
+  const bar = el("div", { className: "bbar", role: "img", "aria-label": `Koste is ${Math.round((cost / base) * 100)}% van die begroting` }, el("span", { className: "paid" }));
+  bar.children[0].style.width = (cost / base) * 100 + "%";
   const totalBtn = el("button", { type: "button", className: "stat stat-btn", title: "Wysig die totale begroting", onclick: editTotal }, el("b", { textContent: R(total) }), el("span", {}, "totale begroting ", icon("pencil")));
   // filter(Boolean): replaceChildren() would print "null" for the note when it isn't needed
   const parts = [
     el("div", { className: "stat-for", textContent: "Begroting" }),
     totalBtn,
-    stat(R(paid), "betaal", "k-paid"),
+    stat(R(cost), "koste van die troue", "k-paid"),
     stat(R(due), "nog uitstaande", "k-due"),
     stat(R(Math.abs(left)), left < 0 ? "oor die begroting" : "nog beskikbaar", left < 0 ? "warn" : "good"),
     bar,
@@ -75,28 +67,32 @@ function renderBudgetOverview(box) {
   box.replaceChildren(...parts.filter(Boolean));
 }
 
-function budgetCard(b, inParts) {
-  const isDue = b.kind === "due";
-  const card = el("article", { className: "bcard " + b.kind });
+function budgetCard(b) {
+  const open = isOpen(b);
+  const card = el("article", { className: "bcard " + (open ? "due" : "paid") });
   card.dataset.id = b.id;
 
-  const meta = [];
-  if (isDue && b.due) {
-    const n = daysUntil(b.due);
-    const when = n < 0 ? `${-n} dae agterstallig` : n === 0 ? "vandag" : n === 1 ? "môre" : `oor ${n} dae`;
-    const date = new Date(b.due + "T00:00").toLocaleDateString("af-ZA", { weekday: "short", day: "numeric", month: "short" });
-    meta.push(el("span", { className: "bdue" + (n < 0 ? " late" : n <= 14 ? " soon" : "") }, el("b", { textContent: date }), ` · ${when}`));
-  } else if (isDue) meta.push(el("span", { className: "bdue none", textContent: "Geen betaaldatum nie" }));
-  if (b.budget) meta.push(el("span", { textContent: `Begroting ${R(b.budget)}` }));
-  if (inParts) meta.push(el("span", { className: "bpart", textContent: isDue ? "Res van 'n deel-betaling" : "Deel-betaling" }));
-
-  // over/under for this card: its budget against what is outstanding (reminder) or was paid (history)
+  // over/under: the item's budget against its cost
   let diff = null;
-  if (b.budget > 0) {
-    const d = cents(b.budget - b.amount);
-    diff = el("span", { className: "bdiff " + (d < 0 ? "over" : d > 0 ? "under" : "even"), textContent: d < 0 ? `${R(-d)} oor` : d > 0 ? `${R(d)} onder` : "Op begroting" });
-    diff.title = `Begroot ${R(b.budget)}, ${isDue ? "uitstaande" : "betaal"} ${R(b.amount)}`;
+  if (b.budget > 0 && b.cost > 0) {
+    const d = cents(b.budget - b.cost);
+    diff = el("span", { className: "bdiff " + (d < 0 ? "over" : d > 0 ? "under" : "even"), textContent: d < 0 ? `${R(-d)} oor begroting` : d > 0 ? `${R(d)} onder begroting` : "Op begroting" });
+    diff.title = `Begroot ${R(b.budget)}, koste ${R(b.cost)}`;
   }
+
+  const figure = (label, value, cls = "") => el("div", { className: "bfig " + cls }, el("span", { textContent: label }), el("b", { textContent: value }));
+  const figures = el("div", { className: "bfigs" }, figure("Begroting", R(b.budget)), figure("Koste", R(b.cost)), figure("Reeds betaal", R(b.paid), "k-paid"), figure("Uitstaande bedrag", R(b.amount), "k-due"));
+
+  // Betaal teen: the date, and on a reminder how many days are left
+  let when;
+  if (b.due) {
+    const date = new Date(b.due + "T00:00").toLocaleDateString("af-ZA", { weekday: "short", day: "numeric", month: "long", year: "numeric" });
+    if (open) {
+      const n = daysUntil(b.due);
+      const left = n < 0 ? `${-n} ${-n === 1 ? "dag" : "dae"} agterstallig` : n === 0 ? "vandag betaalbaar" : n === 1 ? "nog 1 dag" : `nog ${n} dae`;
+      when = el("div", { className: "bdue" + (n < 0 ? " late" : n <= 14 ? " soon" : "") }, el("span", { className: "bdays", textContent: left }), el("span", {}, "Betaal teen ", el("b", { textContent: date })));
+    } else when = el("div", { className: "bdue" }, el("span", {}, "Betaal teen ", el("b", { textContent: date })));
+  } else when = el("div", { className: "bdue none", textContent: "Betaal teen: geen datum nie" });
 
   // only the parts that have something to show (append() would print "null" for the rest)
   const parts = [
@@ -111,53 +107,20 @@ function budgetCard(b, inParts) {
         iconBtn("x", "Verwyder", async () => (await ask(`Verwyder "${b.title}"?`)) && removeBudgetItem(b.id), "del"),
       ),
     ),
-    el("div", { className: "bcard-amount" }, el("b", { textContent: R(b.amount) }), el("span", { textContent: isDue ? "uitstaande" : "betaal" }), diff),
-    meta.length ? el("div", { className: "bmeta" }, meta) : null,
-    isDue ? el("button", { type: "button", className: "btn small primary bpay", onclick: () => payDialog(b) }, icon("check"), el("span", { textContent: "Betaal" })) : null,
+    figures,
+    diff ? el("div", { className: "bcard-diff" }, diff) : null,
+    when,
+    open ? el("button", { type: "button", className: "btn small primary bpay", onclick: () => payItem(b) }, icon("check"), el("span", { textContent: "Betaal" })) : null,
   ];
   card.append(...parts.filter(Boolean));
-
-  // reminders can be dragged onto the payment history
-  if (isDue && canEdit()) {
-    card.draggable = true;
-    card.title = "Sleep na Betalingsgeskiedenis sodra dit betaal is";
-    card.addEventListener("dragstart", (e) => {
-      e.dataTransfer.setData("text/plain", b.id);
-      e.dataTransfer.effectAllowed = "move";
-      card.classList.add("dragging");
-      document.body.classList.add("bdragging");
-    });
-    card.addEventListener("dragend", () => {
-      card.classList.remove("dragging");
-      document.body.classList.remove("bdragging");
-      paidZone.classList.remove("over");
-      flushPending();
-    });
-  }
   return card;
 }
 
-paidZone.addEventListener("dragover", (e) => {
-  if (!document.body.classList.contains("bdragging")) return;
-  e.preventDefault();
-  e.dataTransfer.dropEffect = "move";
-  paidZone.classList.add("over");
-});
-paidZone.addEventListener("dragleave", (e) => !paidZone.contains(e.relatedTarget) && paidZone.classList.remove("over"));
-paidZone.addEventListener("drop", (e) => {
-  e.preventDefault();
-  paidZone.classList.remove("over");
-  const item = budget?.items.find((b) => b.id === e.dataTransfer.getData("text/plain"));
-  if (item?.kind === "due") payDialog(item);
-});
-
 /* ---------------- saving ---------------- */
-// put changed/new cards (and drop deleted ones) locally, then send it as one change
-function saveBudget(items, deleted = []) {
-  const byId = Object.fromEntries(items.map((b) => [b.id, b]));
-  budget.items = budget.items.filter((b) => !deleted.includes(b.id)).map((b) => byId[b.id] || b);
-  items.forEach((b) => budget.items.some((x) => x.id === b.id) || budget.items.push(b));
-  send(items.length === 1 && !deleted.length ? { op: "upsert", kind: "budget", item: items[0] } : { op: "bulk", kind: "budget", items, deleted });
+function saveBudget(item) {
+  const i = budget.items.findIndex((x) => x.id === item.id);
+  i < 0 ? budget.items.push(item) : (budget.items[i] = item);
+  send({ op: "upsert", kind: "budget", item });
   renderBudget();
 }
 function removeBudgetItem(id) {
@@ -168,7 +131,8 @@ function removeBudgetItem(id) {
 
 /* ---------------- dialogs ---------------- */
 // a small form in a modal; resolves with { name: value } or null when cancelled
-function formDialog({ title, fields, submitLabel = "Stoor", note }) {
+// onInput(inputs, event): runs on every change, before the note, e.g. to fill in one field from others
+function formDialog({ title, fields, submitLabel = "Stoor", note, onInput }) {
   return new Promise((resolve) => {
     const inputs = {};
     const values = () => Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.type === "number" ? (i.value === "" ? 0 : cents(Number(i.value))) : i.value.trim()]));
@@ -200,6 +164,7 @@ function formDialog({ title, fields, submitLabel = "Stoor", note }) {
       note ? live : null,
       el("div", { className: "form-actions" }, el("button", { type: "button", className: "btn", textContent: "Kanselleer", onclick: () => close(null) }), el("button", { type: "submit", className: "btn primary", textContent: submitLabel })),
     );
+    if (onInput) form.addEventListener("input", (e) => onInput(inputs, e));
     if (note) {
       const update = () => (live.textContent = note(values()) || "");
       form.addEventListener("input", update);
@@ -222,61 +187,43 @@ function formDialog({ title, fields, submitLabel = "Stoor", note }) {
   });
 }
 
-const dueFields = (b = {}) => [
-  { name: "title", label: "Wat moet betaal word?", value: b.title, required: true },
+const itemFields = (b = {}) => [
+  { name: "title", label: "Item", value: b.title, required: true, hint: "Bv. Fotograaf" },
   { name: "budget", label: "Begroting", type: "money", value: b.budget ?? "" },
-  { name: "amount", label: "Uitstaande bedrag", type: "money", value: b.amount ?? "", required: true },
-  { name: "due", label: "Betaal teen", type: "date", value: b.due || "", hint: "Opsioneel" },
+  { name: "cost", label: "Koste", type: "money", value: b.cost ?? "" },
+  { name: "paid", label: "Reeds betaal", type: "money", value: b.paid ?? "" },
+  { name: "amount", label: "Uitstaande bedrag", type: "money", value: b.amount ?? "" },
+  { name: "due", label: "Betaal teen", type: "date", value: b.due || "" },
 ];
-const paidFields = (b = {}) => [
-  { name: "title", label: "Wat is betaal?", value: b.title, required: true },
-  { name: "budget", label: "Begroting", type: "money", value: b.budget ?? "", hint: "Opsioneel. Leeg of 0: geen oor/onder nie." },
-  { name: "amount", label: "Werklike bedrag", type: "money", value: b.amount ?? "", required: true },
-];
+// where the card will show
+const itemNote = ({ amount }) => (amount > 0 ? "Uitstaande bedrag meer as R0: wys onder Herinneringe." : "Geen uitstaande bedrag nie: wys in die Betalingsgeskiedenis (Reeds betaal en Uitstaande bedrag word R0).");
+// Koste or Reeds betaal changed: Uitstaande bedrag is worked out (Koste - Reeds betaal); it can still be changed by hand
+const fillOutstanding = (inputs, e) => {
+  if (e.target !== inputs.cost && e.target !== inputs.paid) return;
+  const n = (i) => (i.value === "" ? 0 : Number(i.value) || 0);
+  inputs.amount.value = cents(Math.max(0, n(inputs.cost) - n(inputs.paid)));
+};
+// in the history (nothing outstanding) Reeds betaal and Uitstaande bedrag are always R0
+const fromForm = (v) => ({ title: v.title, budget: v.budget, cost: v.cost, paid: v.amount > 0 ? v.paid : 0, amount: v.amount, due: v.due || null });
 
-async function newBudgetItem(kind) {
-  const v = await formDialog({ title: kind === "due" ? "Nuwe herinnering" : "Nuwe betaling", fields: kind === "due" ? dueFields() : paidFields(), submitLabel: "Voeg by" });
+async function newBudgetItem() {
+  const v = await formDialog({ title: "Nuwe item", fields: itemFields(), submitLabel: "Voeg by", note: itemNote, onInput: fillOutstanding });
   if (!v) return;
-  const id = uid();
-  saveBudget([{ id, kind, title: v.title, budget: v.budget, amount: v.amount, due: kind === "due" ? v.due || null : null, ref: id, seq: Date.now() }]);
+  saveBudget({ id: uid(), ...fromForm(v), seq: Date.now() });
 }
 
 async function editBudgetItem(b) {
-  const isDue = b.kind === "due";
-  const v = await formDialog({ title: isDue ? "Wysig herinnering" : "Wysig betaling", fields: isDue ? dueFields(b) : paidFields(b) });
+  const v = await formDialog({ title: "Wysig item", fields: itemFields(b), note: itemNote, onInput: fillOutstanding });
   if (!v) return;
-  saveBudget([{ ...b, title: v.title, budget: v.budget, amount: v.amount, due: isDue ? v.due || null : null }]);
+  saveBudget({ ...b, ...fromForm(v) });
 }
 
-// paying a reminder: all of it moves it to the history; part of it leaves the rest as a reminder
-async function payDialog(b) {
-  const v = await formDialog({
-    title: `Betaal: ${b.title}`,
-    fields: [{ name: "amount", label: "Bedrag betaal", type: "money", value: b.amount, required: true }],
-    submitLabel: "Skuif na geskiedenis",
-    note: ({ amount }) => {
-      if (amount > b.amount) return `${R(cents(amount - b.amount))} meer as die uitstaande ${R(b.amount)}.`;
-      if (amount === b.amount) return "Die hele bedrag word betaal.";
-      if (amount <= 0) return "";
-      const rest = `${R(cents(b.amount - amount))} bly as herinnering uitstaande.`;
-      // show how the budget will be split (same sum as below)
-      if (!b.budget) return rest;
-      const partBudget = Math.round((b.budget * amount) / b.amount);
-      return `${rest} Begroting: ${R(partBudget)} vir hierdie betaling, ${R(cents(b.budget - partBudget))} bly op die herinnering.`;
-    },
-  });
-  if (!v) return;
-  if (v.amount >= b.amount) {
-    saveBudget([{ ...b, kind: "paid", amount: v.amount, due: null, seq: Date.now() }]);
-    toast(`${b.title} is na die geskiedenis geskuif.`);
-  } else if (v.amount > 0) {
-    // the budget is split in the same proportion as the payment, so each card compares fairly
-    // and the two still add up to the original budget
-    const partBudget = Math.round((b.budget * v.amount) / b.amount);
-    const part = { id: uid(), kind: "paid", title: b.title, budget: partBudget, amount: v.amount, due: null, ref: b.ref, seq: Date.now() };
-    saveBudget([{ ...b, budget: cents(b.budget - partBudget), amount: cents(b.amount - v.amount) }, part]);
-    toast(`${R(v.amount)} betaal, ${R(cents(b.amount - v.amount))} bly uitstaande.`);
-  } else toast("Vul die bedrag in wat betaal is.");
+// Betaal: only Reeds betaal and Uitstaande bedrag are cleared; Koste (and the rest) stays,
+// and with nothing outstanding the card moves to the history
+async function payItem(b) {
+  if (!(await ask(`Merk "${b.title}" as betaal? Reeds betaal en Uitstaande bedrag word skoongemaak; Koste (${R(b.cost)}) bly.`, "Betaal"))) return;
+  saveBudget({ ...b, paid: 0, amount: 0 });
+  toast(`${b.title} is betaal en na die geskiedenis geskuif.`);
 }
 
 async function editTotal() {
@@ -287,5 +234,4 @@ async function editTotal() {
   renderBudget();
 }
 
-document.getElementById("addDueBtn").addEventListener("click", () => newBudgetItem("due"));
-document.getElementById("addPaidBtn").addEventListener("click", () => newBudgetItem("paid"));
+document.getElementById("addDueBtn").addEventListener("click", newBudgetItem);
