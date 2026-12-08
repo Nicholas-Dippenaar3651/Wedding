@@ -285,9 +285,27 @@ function applyRemote(data) {
   scheduleRender();
 }
 
-// hold back a remote update while someone is typing or has a form open, so nothing they type is lost
+// hold back a remote update while someone is typing or has a form open, so nothing they type is lost.
+// Also while a mouse button or finger is down: clicking "Voeg by" first takes the focus out of the text box,
+// and re-rendering at that moment would replace the button before the click lands, losing what was typed.
 let renderPending = false;
-const busy = () => editing || editingEv || editingPhoto || drag || photoDrag || evDrag || document.body.classList.contains("bdragging") || (document.activeElement?.matches("input:not([type=checkbox]):not(#search)") && document.activeElement.closest("#sections, #timeline, #groupAdmin, #photoList, #supplierList"));
+let pointerHeld = false;
+let pointerTimer = 0;
+document.addEventListener("pointerdown", () => {
+  clearTimeout(pointerTimer);
+  pointerHeld = true;
+}, true);
+const releasePointer = (delay) => {
+  clearTimeout(pointerTimer);
+  pointerTimer = setTimeout(() => {
+    pointerHeld = false;
+    flushPending();
+  }, delay);
+};
+document.addEventListener("click", () => releasePointer(0)); // bubble phase: runs after the button's own handler
+["pointerup", "pointercancel"].forEach((t) => document.addEventListener(t, () => releasePointer(300), true)); // no click follows (dragged off, scrolled)
+window.addEventListener("blur", () => releasePointer(0));
+const busy = () => pointerHeld || editing || editingEv || editingPhoto || drag || photoDrag || evDrag || document.body.classList.contains("bdragging") || (document.activeElement?.matches("input:not([type=checkbox]):not(#search)") && document.activeElement.closest("#sections, #timeline, #groupAdmin, #photoList, #supplierList"));
 function scheduleRender() {
   if (busy()) return (renderPending = true);
   renderPending = false;
